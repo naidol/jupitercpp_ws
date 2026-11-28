@@ -311,6 +311,50 @@ Replacements ordered 2026-11-17: 3x genuine SparkFun 22857 (DigiKey
 1568-22857-ND) plus 2x ESP32-S3-WROOM-1U-N16 spares (exact variant match -- an
 -N16R8 would claim GPIO35/36/37, which this design uses).
 
+#### Genuine SparkFun 22857 — 2026-11-28 — PASS over I2C, off the board
+
+The same rig as the clone's I2C retest: the module off the board, four wires
+to J8 (pins 8/7/5/6 = 3V3/GND/SD7/SC7), RST wired straight to 3V3, and PS0/PS1
+left unconnected so SparkFun's own pull-downs select I2C. Built with
+`IMU_I2C_TEST=1`. PWR LED lit.
+
+```
+ch7 (J8):  0x4B  BNO08x / BNO086 IMU
+0x4A  no ACK (rc=2: address NACK -- bus works, nobody home)
+0x4B  ACK
+      SHTP header: 1C 81 00 01  (4 bytes read)
+      PRODUCT ID RESPONSE  SW 3.12.6  part 10004563  build 62
+      reset cause 5
+      ==> PASS: booted, running SH-2, and answering.
+      PLAUSIBLE: payload 284 bytes on channel 0, seq 1
+```
+
+The clone never got past step one. This part ACKs, posts its 284-byte
+advertisement packet, and answers a product-ID request with its firmware
+version. A part that does that is booted and running SH-2. **The part is
+good.** 0x4B is SparkFun's default address (ADR jumper). This run did not
+test SPI, the U9 socket or the R36 strap; those come next.
+
+**Real data, same rig, 2026-11-28.** The sketch is `firmware/esp32s3_imu_test`
+(SparkFun BNO08x library 1.0.6, polled, no INT): accelerometer and rotation
+vector at 20 Hz. 60 s recorded (242 samples) while the module was tilted by
+hand:
+
+| held | accel (m/s^2) | angle |
+|---|---|---|
+| Z up (flat) | (-0.04, +0.05, +9.69), abs 9.71 | roll +0.8, pitch +0.3 |
+| Y up | (0.00, +9.52, +0.48), abs 9.71 | roll +84.6 |
+| Y down | (-2.85, -9.23, -1.03), abs 9.81 | roll -96.2 |
+| X down | (-9.57, -0.02, +1.28), abs 9.83 | pitch +78.3 |
+
+abs(a) held 9.7-9.8 in every orientation. That is the invariant a stuck axis
+or a byte-order bug cannot fake. The 19 samples outside 9.3-10.3 were all
+taken mid-motion (8.45-10.39). Yaw tracked the full +/-180. The module settled
+back to roll -0.2, pitch +0.1 at rest. Accel accuracy stayed at 2 of 3:
+calibration needs still holds in several orientations, and that is left to the
+robot firmware. **Verdict: the BNO086 works over I2C via mux ch7.** This is the
+chosen path for now. The U9/SPI path is still untested; R36 is ready for it.
+
 #### Harness bug found and fixed — it manufactured false confidence
 
 `probe_cs_vs_control()` printed its CONCLUSION *before* `probe_with_imu_in_reset()`
@@ -374,6 +418,12 @@ CC — so total board draw is under 300 mA). Firmware reported **13.99 V**, stab
 over ten 2-second samples. The plain divider ratio is therefore good to ~10 mV
 (0.07%) at this point, which is better than the 3-point fit was assumed to be
 needed for.
+
+**2026-11-28:** a second point, at the top of the range. The bench supply read
+**16.81 V** on its own display, and the firmware reported **16.81 V** (ADC
+2801-2802 mV), stable over six 2-second samples. The plain ratio holds to
+within display resolution at full charge as well. The low end (~12.5 V) is
+still unchecked.
 
 `src/main.cpp` still uses that plain ratio (R_TOP 100k / R_BOT 20k) and the
 least-squares fit was never written in. One verified point does not prove
