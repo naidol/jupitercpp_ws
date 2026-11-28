@@ -352,8 +352,43 @@ or a byte-order bug cannot fake. The 19 samples outside 9.3-10.3 were all
 taken mid-motion (8.45-10.39). Yaw tracked the full +/-180. The module settled
 back to roll -0.2, pitch +0.1 at rest. Accel accuracy stayed at 2 of 3:
 calibration needs still holds in several orientations, and that is left to the
-robot firmware. **Verdict: the BNO086 works over I2C via mux ch7.** This is the
-chosen path for now. The U9/SPI path is still untested; R36 is ready for it.
+robot firmware. **Verdict: the BNO086 works over I2C via mux ch7.**
+
+#### Genuine SparkFun 22857 IN the U9 socket — 2026-11-28 — PASS over SPI
+
+Fitted on the SIL socket: PS0 on pad 1, right side in the OUTER 8-hole column,
+PS0/PS1 jumpers open, and R36 at 1.8k (piggyback). The sketch is
+`firmware/esp32s3_imu_test`, env `imu_test_spi`, at 1 MHz MODE3, with GPIO9
+(WAK/PS0) driven high before the reset pulse.
+
+**Library trap, found on the first run.** SparkFun BNO08x 1.0.6 waits up to
+500 ms for INT before every SPI transfer (`hal_wait_for_int`). If INT never
+comes, it HARDWARE-RESETS the chip. On SPI the BNO08x asserts INT only when it
+has data queued, or when the host pulls WAK low, and the library never touches
+WAK. A command sent to an idle chip therefore reset it: an endless
+reset/re-enable loop, with "enable accelerometer: FAILED". The fix is the
+documented host-wake handshake around every command: WAK high for 5 ms (so
+there is a fresh falling edge), WAK low, wait for INT (up to 200 ms), send, WAK
+high. A 20 ms wait with no high gap failed on the second command. **The robot
+firmware must do the same, or use its own SH-2 SPI HAL.**
+
+With the handshake: both reports enable, there is one reset at power-up
+(normal), and none after that. 60 s recorded with an auto-reconnecting reader:
+238 samples, 0 USB drops. (An earlier attempt lost USB to a wobbling USB-C
+plug, `error -71`, while the board was being handled; tape the cable down.)
+
+| check | result |
+|---|---|
+| flat, 226 samples | a = (+1.59, +0.29, +9.77), abs 9.91 m/s^2 |
+| outside 9.3-10.3 | 8, all mid-motion |
+| rotated flat | yaw tracked ~87 deg |
+| at rest | roll +1.5, pitch -9.6, stable |
+
+The ~9 deg pitch at rest is physical. Accel alone gives atan(1.59/9.77) = 9.2
+deg, and the fused rotation vector independently gives -9.1. Either the board
+sat at an angle or the module leans in the socket; it must sit square in the
+robot. **Verdict: socket pinout, R36 strap, SPI wiring, INT and RST all work.
+SPI on U9 is good.**
 
 #### Harness bug found and fixed — it manufactured false confidence
 
