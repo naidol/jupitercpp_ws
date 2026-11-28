@@ -390,6 +390,54 @@ sat at an angle or the module leans in the socket; it must sit square in the
 robot. **Verdict: socket pinout, R36 strap, SPI wiring, INT and RST all work.
 SPI on U9 is good.**
 
+#### IMU VERIFIED FOR JUPITER — 2026-11-28 — Game Rotation Vector
+
+Per design doc §2.5, indoors Jupiter uses the **Game Rotation Vector** (gyro +
+accel, no magnetometer) for `/imu/data`. Magnetic heading is unreliable in an
+8-storey apartment block anyway. So magnetometer accuracy is **not** an
+acceptance criterion. It reads 0 on the board (the power parts and socket pins
+sit right under it), and that is expected and irrelevant.
+
+Test: board flat and untouched, 10 s settle, then 2 min recorded (472
+samples, no resets):
+
+| | result |
+|---|---|
+| yaw drift | **-0.02 deg net, fit -0.003 deg/min** (doc target < 0.5; BNO055 ~1-2) |
+| yaw noise | 0.02 deg peak-to-peak |
+| roll / pitch | +0.90 / -5.20, constant |
+| Game RV accuracy | 3 throughout |
+
+Caveat: that is drift **at rest**. The BNO086 recalibrates gyro bias while
+stationary, so a still board flatters it. Drift while driving will be higher;
+judge it on the robot, where AMCL corrects absolute heading.
+
+**The -5 deg pitch.** The accel X axis reads +0.85 m/s^2 (~0.09 g) with the
+board level (phone level 0 on both axes). The module is NOT leaning: calipers
+gave 12.95 / 12.81 mm at its two ends, about 0.3 deg. Clearing the DCD
+(`sh2_clearDcdAndReset`) did not change it, and two dynamic-calibration
+sessions left accel accuracy at 2. So it is a fixed sensor offset. **It does
+not matter for 2D navigation** (the EKF ignores roll and pitch). If wanted, an
+edge test (X up, then X down; average X) measures the constant for the firmware
+to subtract.
+
+**SparkFun BNO08x 1.0.6 pitfalls for the robot firmware, all hit today:**
+1. **SPI: no WAK handshake.** It resets the chip when an idle-time command
+   times out on INT (see the SPI section above). Wrap every command.
+2. **One shared event slot.** `sensorHandler` decodes every report in an SHTP
+   packet into the same `sensorValue`, so batched reports overwrite each other
+   and only the last survives. Give each report a distinct period. Better: the
+   robot firmware should use its own SH-2 sensor callback that handles every
+   event.
+3. **The gyro report ignored a 70 ms period** and arrived at ~210 Hz, flooding
+   out the accel reports. Request only what `/imu/data` needs.
+4. **Serial reset trap.** Setting pyserial `dtr=False` before `rts=False`
+   resets the ESP32-S3 (DTR low with RTS high). Open the port plainly.
+   ModemManager also probes new ttyACM ports; it is disabled on X870E.
+
+**Conclusion: the BNO086 on U9 (SPI) is fit for Jupiter as-is.** The I2C path
+on J8 is also proven, as a fallback.
+
 #### Harness bug found and fixed — it manufactured false confidence
 
 `probe_cs_vs_control()` printed its CONCLUSION *before* `probe_with_imu_in_reset()`
