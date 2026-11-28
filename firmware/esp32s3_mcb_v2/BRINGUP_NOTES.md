@@ -359,6 +359,15 @@ that is for a module on a breadboard. On *this* board it is wrong twice over:
 Changing R36 to 2k2 is the fix: it straps PS0 high in hardware *and* leaves
 GPIO9 able to pull it low for WAKE. Leave both jumpers open.
 
+**DONE 2026-11-28 by piggyback, not replacement.** A 2k2 0805 was soldered on
+top of the fitted 10k R36. Together they make **1.80k**. Removing R36 with hot
+air would have damaged the U9 SIL socket beside it. Expected PS0 against the
+genuine SparkFun's 10k pull-down: 3.3 x 10/11.8 = **2.80 V**, above the 2.31 V
+threshold. With no module fitted, PS0 should read the full 3V3 rail. Reported
+good by Logan. The KiCad project (`jupiter-mcb-2026-v2`) now says R36 = 2.2k,
+LCSC C17520, for the next board run. This board stays 10k + 2k2 on top until
+reworked properly.
+
 ### Battery sense — one point VERIFIED, range still uncalibrated
 **2026-11-13:** bench supply set to **14.00 V** (CV, 0.3 A CC limit, never entered
 CC — so total board draw is under 300 mA). Firmware reported **13.99 V**, stable
